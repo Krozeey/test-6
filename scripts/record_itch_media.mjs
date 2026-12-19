@@ -7,15 +7,15 @@ const DEV_URL = 'http://127.0.0.1:3000/?showcase=1';
 const W = 1280;
 const H = 720;
 const FPS = 30;
-const TRAILER_SECONDS = 60.0;
-const TOTAL_FRAMES = Math.round(FPS * TRAILER_SECONDS); // 1800 frames
+const TRAILER_SECONDS = 42.0;
+const TOTAL_FRAMES = Math.round(FPS * TRAILER_SECONDS); // 1260 frames
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
 // =========================================================================
-// 1. SYNTHESIZE 60s STEREO RETRO CHIPTUNE WAV SOUNDTRACK
+// 1. SYNTHESIZE 42s STEREO RETRO CHIPTUNE WAV SOUNDTRACK
 // =========================================================================
 function generateTrailerAudioWav(durationSec, outWav) {
   const sampleRate = 44100;
@@ -41,10 +41,10 @@ function generateTrailerAudioWav(durationSec, outWav) {
     const bar = Math.floor(step / 8);
 
     const envMaster =
-      Math.min(1, t / 0.8) * Math.min(1, Math.max(0, (durationSec - t) / 1.6));
+      Math.min(1, t / 0.8) * Math.min(1, Math.max(0, (durationSec - t) / 1.4));
 
-    // Intensity ramp during World Boss Battles (41.5s - 57.5s)
-    const intensity = t >= 41.5 && t <= 57.5 ? 1.18 : t >= 34.5 ? 1.02 : 0.88;
+    // Intensity ramp during World Boss Battles (28s - 38s)
+    const intensity = t >= 28.0 && t <= 38.0 ? 1.18 : t >= 23.0 ? 1.02 : 0.88;
 
     const bFreq = bassNotes[bar % bassNotes.length];
     const bEnv = Math.exp(-stepFrac * 3.4);
@@ -215,7 +215,7 @@ function easeInOut(t) {
 }
 
 async function main() {
-  const debugPort = 9335;
+  const debugPort = 9336;
   console.log('Launching headless Chrome...');
   const { proc: chromeProc, cdp, userDataDir } = await launchBrowser(debugPort);
 
@@ -223,7 +223,6 @@ async function main() {
     console.log(`Navigating to ${DEV_URL}...`);
     await cdp.send('Page.navigate', { url: DEV_URL });
 
-    // Wait until game + __SHOWCASE__ API + sprites are ready
     let ready = false;
     for (let i = 0; i < 100; i++) {
       ready = await cdp.evalJs(`Boolean(window.__SHOWCASE__)`);
@@ -233,7 +232,7 @@ async function main() {
     if (!ready) throw new Error('Timed out waiting for window.__SHOWCASE__');
     await sleep(800);
 
-    // Strip dev bar and inject subtle trailer overlay banner container
+    // Strip dev bar and inject trailer overlay banner container
     await cdp.evalJs(`(() => {
       document.getElementById('ais-itch-dl-bar')?.remove();
       const old = document.getElementById('sc-banner-wrap');
@@ -286,86 +285,6 @@ async function main() {
       };
     })()`);
 
-    // =====================================================================
-    // PART A: GENERATE REAL IN-GAME NON-FLASHY COVER GIF (630x500, 15fps, 4.0s)
-    // Seamless 4-second gentle slow pan across Abyssal Haven Courtyard + Prestige Heroes & Pets
-    // (Completely non-flashy under itch.io guidelines)
-    // =====================================================================
-    console.log('Recording smooth non-flashy real-game Cover GIF frames...');
-    await cdp.evalJs(`(() => {
-      window.__SC_UI__.setCaption(null);
-      window.__SC_UI__.setEndcard(false);
-      window.__SHOWCASE__.setManualStep(true);
-      window.__SHOWCASE__.enterAbyssalHaven();
-      window.__SHOWCASE__.step(1/30);
-    })()`);
-    await sleep(250);
-
-    // Hide all interactive HUD clutter for the Cover GIF? Or keep clean cropped center?
-    // Cropping 756x600 around center (x=262..1018, y=50..650) keeps the real game courtyard,
-    // Realm Portal, Housing & Professions Portals, Prestige heroes + pets, zero sidebars!
-    const gifOut = path.resolve(process.cwd(), 'itch-cover.gif');
-    const gifOverlayPng = '/tmp/sc_cover_overlay.png';
-    // We create a sleek non-flashing static cover title overlay via ffmpeg drawtext or filter_complex!
-    const gifFrames = 60; // 4.0s @ 15fps
-    const gifFfmpeg = spawn(
-      'ffmpeg',
-      [
-        '-y',
-        '-f',
-        'image2pipe',
-        '-vcodec',
-        'png',
-        '-framerate',
-        '15',
-        '-i',
-        'pipe:0',
-        '-filter_complex',
-        // Center crop 756x600 -> scale crisp 630x500 -> subtle vignette & clean static gold-bordered title header (non-flashing!)
-        '[0:v]crop=756:600:262:52,scale=630:500:flags=lanczos,' +
-          'drawbox=x=45:y=16:w=540:h=72:color=0x090c18@0.88:t=fill,' +
-          'drawbox=x=45:y=16:w=540:h=72:color=0xf59e0b@0.95:t=2,' +
-          "drawtext=text='REALM OF THE ABYSS':x=(w-text_w)/2:y=27:fontsize=28:fontcolor=0xfde047:shadowcolor=0x000000:shadowx=2:shadowy=2," +
-          "drawtext=text='CO-OP BULLET-HELL PIXEL MMORPG':x=(w-text_w)/2:y=61:fontsize=13:fontcolor=0x7dd3fc:shadowcolor=0x000000:shadowx=1:shadowy=1," +
-          'drawbox=x=125:y=460:w=380:h=26:color=0x090c18@0.84:t=fill,' +
-          'drawbox=x=125:y=460:w=380:h=26:color=0x38bdf8@0.85:t=1,' +
-          "drawtext=text='PRESTIGE CLASSES  ·  WORLD BOSSES  ·  HOUSING':x=(w-text_w)/2:y=467:fontsize=12:fontcolor=0xf8fafc:shadowcolor=0x000000:shadowx=1:shadowy=1," +
-          'split[s0][s1];[s0]palettegen=max_colors=192:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4',
-        '-loop',
-        '0',
-        gifOut,
-      ],
-      { stdio: ['pipe', 'ignore', 'pipe'] }
-    );
-    let gifErr = '';
-    gifFfmpeg.stderr.on('data', (d) => (gifErr += d.toString()));
-
-    for (let f = 0; f < gifFrames; f++) {
-      // Periodic 2*PI cycle across 60 frames for seamless looping without cuts or flashes
-      const phase = (f / gifFrames) * Math.PI * 2;
-      await cdp.evalJs(`(() => {
-        const pos = window.__SHOWCASE__.getPlayerPos();
-        window.__SHOWCASE__.setCamera(
-          pos.x + Math.sin(${phase}) * 28,
-          pos.y - 26 + Math.cos(${phase}) * 16
-        );
-        window.__SHOWCASE__.moveNexusSquad(${f / 15});
-        window.__SHOWCASE__.step(1/15);
-      })()`);
-      const png = await cdp.capturePngBuffer();
-      if (!gifFfmpeg.stdin.write(png)) {
-        await new Promise((r) => gifFfmpeg.stdin.once('drain', r));
-      }
-    }
-    gifFfmpeg.stdin.end();
-    const gifCode = await new Promise((r) => gifFfmpeg.on('close', r));
-    if (gifCode !== 0) throw new Error(`Cover GIF ffmpeg failed: ${gifErr}`);
-    const gifStats = fs.statSync(gifOut);
-    console.log(`Generated ${gifOut} (${(gifStats.size / 1024).toFixed(1)} KB)`);
-
-    // =====================================================================
-    // PART B: GENERATE 60s FULL GAMEPLAY TRAILER MP4 (1280x720 @ 30fps)
-    // =====================================================================
     const wavPath = '/tmp/showcase_trailer_audio.wav';
     generateTrailerAudioWav(TRAILER_SECONDS, wavPath);
     const outMp4 = path.resolve(process.cwd(), 'realm-of-the-abyss-trailer.mp4');
@@ -416,12 +335,10 @@ async function main() {
       }
     };
 
-    console.log(`Capturing ${TOTAL_FRAMES} live frames across 8 gameplay acts...`);
+    console.log(`Capturing ${TOTAL_FRAMES} live frames across 8 gameplay acts (42s)...`);
 
-    // Helper for frame state tracking
     let currentAct = '';
     let clickClaimDone = false;
-    let housingBuiltDone = false;
     let ahSelectedSecond = false;
     let chestSat = false;
     let wbVictoryTriggered = false;
@@ -431,10 +348,8 @@ async function main() {
     for (let f = 0; f < TOTAL_FRAMES; f++) {
       const t = f / FPS;
 
-      // ---------------------------------------------------------------
-      // ACT 1 (0.0s - 4.0s): AUTHENTIC LOGIN SCREEN + PANNING REALM
-      // ---------------------------------------------------------------
-      if (t < 4.0) {
+      // ACT 1 (0.0s - 3.0s): AUTHENTIC LOGIN SCREEN
+      if (t < 3.0) {
         if (currentAct !== 'login') {
           currentAct = 'login';
           await cdp.evalJs(`(() => {
@@ -444,47 +359,41 @@ async function main() {
             window.__SHOWCASE__.setCamera(null);
             window.__SHOWCASE__.showLogin();
           })()`);
-          await sleep(160);
+          await sleep(140);
         }
         await cdp.evalJs(`window.__SHOWCASE__.step(1/${FPS})`);
       }
-
-      // ---------------------------------------------------------------
-      // ACT 2 (4.0s - 11.5s): CHARACTER SELECT + PRESTIGE ASCENSION
-      // ---------------------------------------------------------------
-      else if (t < 11.5) {
-        const localT = t - 4.0;
+      // ACT 2 (3.0s - 8.0s): CHARACTER SELECT + PRESTIGE ASCENSION
+      else if (t < 8.0) {
+        const localT = t - 3.0;
         if (currentAct !== 'chars') {
           currentAct = 'chars';
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.showCharacterSelect();
             window.__SC_UI__.setCaption('CHARACTER ROSTER & PRESTIGE CLASSES', 'Max Level 20 heroes ascend into Mythic Prestige forms', 'bottom');
           })()`);
-          await sleep(160);
-        } else if (localT >= 2.3 && currentAct === 'chars') {
+          await sleep(140);
+        } else if (localT >= 1.8 && currentAct === 'chars') {
           currentAct = 'chars_hover';
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.setHoverPrestige('sc_char_4');
             window.__SC_UI__.setCaption('PRESTIGE ASCENSION', 'Priest transforms into Hierophant — Celestial Oracle', 'bottom');
           })()`);
-          await sleep(120);
-        } else if (localT >= 5.0 && currentAct === 'chars_hover') {
+          await sleep(100);
+        } else if (localT >= 3.8 && currentAct === 'chars_hover') {
           currentAct = 'chars_ascended';
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.setHoverPrestige(null);
             window.__SHOWCASE__.prestigePreviewChar('sc_char_4');
             window.__SC_UI__.setCaption('ASCENDED!', 'New Prestige title, golden star crest & upgraded sprite', 'bottom');
           })()`);
-          await sleep(120);
+          await sleep(100);
         }
         await cdp.evalJs(`window.__SHOWCASE__.step(1/${FPS})`);
       }
-
-      // ---------------------------------------------------------------
-      // ACT 3 (11.5s - 18.5s): ABYSSAL HAVEN COURTYARD PAN
-      // ---------------------------------------------------------------
-      else if (t < 18.5) {
-        const localT = t - 11.5;
+      // ACT 3 (8.0s - 13.0s): ABYSSAL HAVEN COURTYARD PAN
+      else if (t < 13.0) {
+        const localT = t - 8.0;
         if (currentAct !== 'haven') {
           currentAct = 'haven';
           nexusBasePos = await cdp.evalJs(`(() => {
@@ -492,24 +401,20 @@ async function main() {
             window.__SC_UI__.setCaption('ABYSSAL HAVEN SOCIAL HUB', 'Realm Portal, Zone Teleporter, Professions Hall, World Chat & Pets', 'top');
             return window.__SHOWCASE__.getPlayerPos();
           })()`);
-          await sleep(160);
+          await sleep(140);
         }
-        const p = easeInOut(localT / 7.0);
-        // Pan smoothly from bottom teleporter/plaza up across courtyard & portals
-        const camX = nexusBasePos.x - 130 + p * 260;
-        const camY = nexusBasePos.y + 110 - p * 175;
+        const p = easeInOut(localT / 5.0);
+        const camX = nexusBasePos.x - 110 + p * 220;
+        const camY = nexusBasePos.y + 90 - p * 150;
         await cdp.evalJs(`(() => {
           window.__SHOWCASE__.setCamera(${camX}, ${camY});
           window.__SHOWCASE__.moveNexusSquad(${localT});
           window.__SHOWCASE__.step(1/${FPS});
         })()`);
       }
-
-      // ---------------------------------------------------------------
-      // ACT 4 (18.5s - 23.5s): LIVE AUCTION HOUSE
-      // ---------------------------------------------------------------
-      else if (t < 23.5) {
-        const localT = t - 18.5;
+      // ACT 4 (13.0s - 17.0s): LIVE AUCTION HOUSE
+      else if (t < 17.0) {
+        const localT = t - 13.0;
         if (currentAct !== 'ah') {
           currentAct = 'ah';
           await cdp.evalJs(`(() => {
@@ -517,26 +422,23 @@ async function main() {
             window.__SHOWCASE__.openAuctionHouse();
             window.__SC_UI__.setCaption(null);
           })()`);
-          await sleep(180);
+          await sleep(150);
         }
-        if (localT >= 2.2 && !ahSelectedSecond) {
+        if (localT >= 1.6 && !ahSelectedSecond) {
           ahSelectedSecond = true;
           await cdp.evalJs(`(() => {
             const buttons = Array.from(document.querySelectorAll('button'));
             const row = buttons.find((b) => b.textContent && b.textContent.includes('Astral'));
             if (row) row.click();
           })()`);
-          await sleep(80);
+          await sleep(60);
         }
         await cdp.evalJs(`window.__SHOWCASE__.step(1/${FPS})`);
       }
-
-      // ---------------------------------------------------------------
-      // ACT 5 (23.5s - 34.5s): PERSONAL HOUSING SHACK -> TIER 5 MANOR + CHAIR
-      // ---------------------------------------------------------------
-      else if (t < 34.5) {
-        const localT = t - 23.5;
-        if (localT < 2.5) {
+      // ACT 5 (17.0s - 24.0s): PERSONAL HOUSING SHACK -> TIER 5 MANOR + CHAIR
+      else if (t < 24.0) {
+        const localT = t - 17.0;
+        if (localT < 2.0) {
           if (currentAct !== 'house1') {
             currentAct = 'house1';
             await cdp.evalJs(`(() => {
@@ -544,15 +446,15 @@ async function main() {
               window.__SHOWCASE__.enterHousingTier(1);
               window.__SC_UI__.setCaption('PERSONAL HOUSING — TIER 1 LITTLE SHACK', 'Start from a humble wooden shack and upgrade to a Grand Manor', 'top');
             })()`);
-            await sleep(160);
+            await sleep(140);
           }
           const pos = await cdp.evalJs(`window.__SHOWCASE__.getPlayerPos()`);
-          const p = easeInOut(localT / 2.5);
+          const p = easeInOut(localT / 2.0);
           await cdp.evalJs(`(() => {
-            window.__SHOWCASE__.setCamera(${pos.x - 45 + p * 90}, ${pos.y - 20});
+            window.__SHOWCASE__.setCamera(${pos.x - 35 + p * 70}, ${pos.y - 15});
             window.__SHOWCASE__.step(1/${FPS});
           })()`);
-        } else if (localT < 6.8) {
+        } else if (localT < 5.0) {
           if (currentAct !== 'house_upg') {
             currentAct = 'house_upg';
             await cdp.evalJs(`(() => {
@@ -560,10 +462,9 @@ async function main() {
               window.__SHOWCASE__.setCamera(null);
               window.__SHOWCASE__.openHousingUpgradeReady(5);
             })()`);
-            await sleep(180);
+            await sleep(150);
           }
-          // Click "Complete Upgrade!" after 0.9s to trigger the animated Tier 5 build sequence!
-          if (localT >= 3.4 && !clickClaimDone) {
+          if (localT >= 2.5 && !clickClaimDone) {
             clickClaimDone = true;
             await cdp.evalJs(`(() => {
               const btns = Array.from(document.querySelectorAll('button'));
@@ -571,8 +472,7 @@ async function main() {
               if (claim) claim.click();
             })()`);
           }
-          // Let real React timeouts advance naturally during the 2.2s animated build overlay!
-          await sleep(34);
+          await sleep(30);
           await cdp.evalJs(`window.__SHOWCASE__.step(1/${FPS})`);
         } else {
           if (currentAct !== 'house5') {
@@ -585,9 +485,9 @@ async function main() {
               window.__SHOWCASE__.enterHousingTier(5);
               window.__SC_UI__.setCaption('TIER 5 COZY MANOR!', 'Crafting stations, garden trees, expanded chest & cozy furniture', 'top');
             })()`);
-            await sleep(160);
+            await sleep(140);
           }
-          if (localT >= 8.7 && !chestSat) {
+          if (localT >= 5.8 && !chestSat) {
             chestSat = true;
             await cdp.evalJs(`(() => {
               window.__SHOWCASE__.sitOnChair();
@@ -595,84 +495,56 @@ async function main() {
             })()`);
           }
           const pos = await cdp.evalJs(`window.__SHOWCASE__.getPlayerPos()`);
-          const p = easeInOut((localT - 6.8) / 4.2);
-          if (!chestSat) {
-            await cdp.evalJs(`window.__SHOWCASE__.setCamera(${pos.x - 80 + p * 120}, ${pos.y - 35})`);
-          } else {
-            await cdp.evalJs(`window.__SHOWCASE__.setCamera(${pos.x}, ${pos.y})`);
-          }
+          await cdp.evalJs(`window.__SHOWCASE__.setCamera(${pos.x}, ${pos.y})`);
           await cdp.evalJs(`window.__SHOWCASE__.step(1/${FPS})`);
         }
       }
-
-      // ---------------------------------------------------------------
-      // ACT 6 (34.5s - 41.5s): OPEN-WORLD BIOMES — BEACH SHIPS & HIGHLANDS STRONGHOLD
-      // ---------------------------------------------------------------
-      else if (t < 41.5) {
-        const localT = t - 34.5;
-        if (localT < 3.5) {
-          if (currentAct !== 'beach_ship') {
-            currentAct = 'beach_ship';
-            landmarkBase = await cdp.evalJs(`(() => {
-              window.__SHOWCASE__.setCamera(null);
-              const res = window.__SHOWCASE__.enterRealmLandmark('BEACH', 'ship');
-              window.__SC_UI__.setCaption('EXPLORE 9 SEAMLESS BIOMES', 'Board Pirate Ships & loot guarded Open-World Chests', 'top');
-              return res;
-            })()`);
-            await sleep(140);
-          }
-          const p = easeInOut(localT / 3.5);
-          await cdp.evalJs(`(() => {
-            window.__SHOWCASE__.setCamera(${landmarkBase.x - 95 + p * 190}, ${landmarkBase.y - 30 + p * 40});
-            window.__SHOWCASE__.step(1/${FPS});
+      // ACT 6 (24.0s - 28.0s): OPEN-WORLD BIOMES — SHIPS & STRONGHOLDS
+      else if (t < 28.0) {
+        const localT = t - 24.0;
+        if (currentAct !== 'biome') {
+          currentAct = 'biome';
+          landmarkBase = await cdp.evalJs(`(() => {
+            window.__SHOWCASE__.setCamera(null);
+            const res = window.__SHOWCASE__.enterRealmLandmark('BEACH', 'ship');
+            window.__SC_UI__.setCaption('EXPLORE 9 SEAMLESS BIOMES', 'Pirate Ships, Strongholds & Caverns with elite chest guards', 'top');
+            return res;
           })()`);
-        } else {
-          if (currentAct !== 'highlands_keep') {
-            currentAct = 'highlands_keep';
-            landmarkBase = await cdp.evalJs(`(() => {
-              const res = window.__SHOWCASE__.enterRealmLandmark('HIGHLANDS');
-              window.__SC_UI__.setCaption('STRONGHOLDS & CAVERNS', 'Battle zone elites guarding rare treasure chests', 'top');
-              return res;
-            })()`);
-            await sleep(140);
-          }
-          const p = easeInOut((localT - 3.5) / 3.5);
-          await cdp.evalJs(`(() => {
-            window.__SHOWCASE__.setCamera(${landmarkBase.x + 80 - p * 160}, ${landmarkBase.y - 25 + p * 35});
-            window.__SHOWCASE__.step(1/${FPS});
-          })()`);
+          await sleep(140);
         }
+        const p = easeInOut(localT / 4.0);
+        await cdp.evalJs(`(() => {
+          window.__SHOWCASE__.setCamera(${landmarkBase.x - 70 + p * 140}, ${landmarkBase.y - 20});
+          window.__SHOWCASE__.step(1/${FPS});
+        })()`);
       }
-
-      // ---------------------------------------------------------------
-      // ACT 7 (41.5s - 57.5s): ALL 3 WORLD BOSS FIGHTS + VICTORY LOOT
-      // ---------------------------------------------------------------
-      else if (t < 57.5) {
-        if (t < 46.8) {
-          // WORLD BOSS 1: ABYSSAL KRAKEN
-          const localT = t - 41.5;
-          if (currentAct !== 'wb_kraken') {
-            currentAct = 'wb_kraken';
+      // ACT 7 (28.0s - 39.0s): 3 WORLD BOSS FIGHTS + VICTORY LOOT
+      else if (t < 39.0) {
+        if (t < 31.5) {
+          // World Boss 1: Kraken
+          const localT = t - 28.0;
+          if (currentAct !== 'wb1') {
+            currentAct = 'wb1';
             await cdp.evalJs(`(() => {
               window.__SHOWCASE__.setCamera(null);
               window.__SHOWCASE__.startWorldBossFight('kraken');
-              window.__SC_UI__.setCaption('WORLD BOSS 1/3 · ABYSSAL KRAKEN', 'Hourly global World Boss events with party bullet-hell combat', 'bottom');
+              window.__SC_UI__.setCaption('WORLD BOSS 1/3 · ABYSSAL KRAKEN', 'Hourly global World Boss events with co-op bullet-hell combat', 'bottom');
             })()`);
             await sleep(140);
           }
           const volley = f % 5 === 0 ? 'true' : 'false';
-          const cx = 55.5 * 32 + Math.sin(localT * 0.65) * 45;
-          const cy = 29.8 * 32 + Math.cos(localT * 0.5) * 28;
+          const cx = 55.5 * 32 + Math.sin(localT * 0.7) * 35;
+          const cy = 29.8 * 32;
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.setCamera(${cx}, ${cy});
             window.__SHOWCASE__.stepWorldBossSquad(${localT}, ${volley});
             window.__SHOWCASE__.step(1/${FPS});
           })()`);
-        } else if (t < 52.0) {
-          // WORLD BOSS 2: IRON TITAN GOLEM
-          const localT = t - 46.8;
-          if (currentAct !== 'wb_golem') {
-            currentAct = 'wb_golem';
+        } else if (t < 35.0) {
+          // World Boss 2: Golem
+          const localT = t - 31.5;
+          if (currentAct !== 'wb2') {
+            currentAct = 'wb2';
             await cdp.evalJs(`(() => {
               window.__SHOWCASE__.startWorldBossFight('iron_golem');
               window.__SC_UI__.setCaption('WORLD BOSS 2/3 · IRON TITAN GOLEM', 'Shatter colosseum shields & dodge magma anvil slams', 'bottom');
@@ -680,33 +552,33 @@ async function main() {
             await sleep(140);
           }
           const volley = f % 5 === 0 ? 'true' : 'false';
-          const cx = 55.5 * 32 + Math.cos(localT * 0.6) * 40;
-          const cy = 29.8 * 32 + Math.sin(localT * 0.5) * 25;
+          const cx = 55.5 * 32 + Math.cos(localT * 0.6) * 35;
+          const cy = 29.8 * 32;
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.setCamera(${cx}, ${cy});
             window.__SHOWCASE__.stepWorldBossSquad(${localT + 2.0}, ${volley});
             window.__SHOWCASE__.step(1/${FPS});
           })()`);
         } else {
-          // WORLD BOSS 3: BROOD QUEEN ARACHNA + VICTORY CHEST
-          const localT = t - 52.0;
-          if (currentAct !== 'wb_spider') {
-            currentAct = 'wb_spider';
+          // World Boss 3: Spider + Victory
+          const localT = t - 35.0;
+          if (currentAct !== 'wb3') {
+            currentAct = 'wb3';
             await cdp.evalJs(`(() => {
               window.__SHOWCASE__.startWorldBossFight('giant_spider');
               window.__SC_UI__.setCaption('WORLD BOSS 3/3 · BROOD QUEEN ARACHNA', 'Co-op raid parties earn Soulbound God gear & Boss Chests', 'bottom');
             })()`);
             await sleep(140);
           }
-          if (localT >= 3.4 && !wbVictoryTriggered) {
+          if (localT >= 2.5 && !wbVictoryTriggered) {
             wbVictoryTriggered = true;
             await cdp.evalJs(`(() => {
               window.__SHOWCASE__.triggerBossVictory();
-              window.__SC_UI__.setCaption('WORLD BOSS DEFEATED!', 'Claim Crimson & Gold Soulbound Loot Bags and Trophies', 'bottom');
+              window.__SC_UI__.setCaption('VICTORY! SOULBOUND GOD LOOT & TROPHIES', 'Claim Crimson & Gold Loot Bags and Trophies', 'bottom');
             })()`);
           }
           const volley = !wbVictoryTriggered && f % 4 === 0 ? 'true' : 'false';
-          const cx = 55.5 * 32 + Math.sin(localT * 0.55) * 24;
+          const cx = 55.5 * 32;
           const cy = 29.6 * 32;
           await cdp.evalJs(`(() => {
             window.__SHOWCASE__.setCamera(${cx}, ${cy});
@@ -715,12 +587,9 @@ async function main() {
           })()`);
         }
       }
-
-      // ---------------------------------------------------------------
-      // ACT 8 (57.5s - 60.0s): HAVEN RALLY + TITLE ENDCARD
-      // ---------------------------------------------------------------
+      // ACT 8 (39.0s - 42.0s): HAVEN FINALE ENDCARD
       else {
-        const localT = t - 57.5;
+        const localT = t - 39.0;
         if (currentAct !== 'finale') {
           currentAct = 'finale';
           nexusBasePos = await cdp.evalJs(`(() => {
@@ -728,12 +597,12 @@ async function main() {
             window.__SHOWCASE__.enterAbyssalHaven();
             return window.__SHOWCASE__.getPlayerPos();
           })()`);
-          await sleep(120);
+          await sleep(100);
         }
         const fade = Math.min(1, localT / 0.8);
         await cdp.evalJs(`(() => {
-          window.__SHOWCASE__.setCamera(${nexusBasePos.x}, ${nexusBasePos.y - localT * 18});
-          window.__SHOWCASE__.moveNexusSquad(${localT + 8});
+          window.__SHOWCASE__.setCamera(${nexusBasePos.x}, ${nexusBasePos.y - localT * 15});
+          window.__SHOWCASE__.moveNexusSquad(${localT + 6});
           window.__SHOWCASE__.step(1/${FPS});
           window.__SC_UI__.setEndcard(true, ${fade.toFixed(3)});
         })()`);
